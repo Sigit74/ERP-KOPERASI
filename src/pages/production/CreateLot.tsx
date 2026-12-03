@@ -119,23 +119,19 @@ export const CreateLot = () => {
         }
 
         try {
-            const { data: lot, error: lErr } = await supabase.from('product_lots').insert([{
-                lot_code: lotCode,
-                final_product_id: selectedProductId,
-                quantity: totalWeight,
-                available_quantity: totalWeight,
-                hpp_per_kg: avgHpp
-            }]).select().single();
+            // Header lot + relasi batch dibuat atomik oleh RPC database.
+            const { error } = await supabase.rpc('create_lot', {
+                p_lot: {
+                    lot_code: lotCode,
+                    final_product_id: selectedProductId
+                },
+                p_batches: selectedBatches.map(b => ({
+                    batch_id: b.id,
+                    weight_contributed: b.total_output_weight
+                }))
+            });
 
-            if (lErr) throw lErr;
-
-            const links = selectedBatches.map(b => ({
-                lot_id: lot.id,
-                batch_id: b.id,
-                weight_contributed: b.total_output_weight
-            }));
-
-            await supabase.from('lot_batches').insert(links);
+            if (error) throw error;
             navigate('/production/lots');
         } catch (err: any) {
             alert("Error: " + err.message);

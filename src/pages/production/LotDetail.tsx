@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Layout } from '../../components/layout/Layout';
 import { supabase, isConfigured } from '../../lib/supabase';
+import { getHashRouteUrl } from '../../lib/appUrl';
 import {
     ArrowLeft, Box, Users, MapPin, Factory, ShieldCheck,
     Calendar, Info, ExternalLink, QrCode, Printer, X, Share2, Award, Download
@@ -107,7 +108,7 @@ export const LotDetail = () => {
         }
     };
 
-    const publicUrl = `${window.location.origin}/#/trace/${lot?.lot_code}`;
+    const publicUrl = getHashRouteUrl(`/trace/${lot?.lot_code}`);
     const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(publicUrl)}&bgcolor=ffffff`;
 
     const handlePrint = () => {

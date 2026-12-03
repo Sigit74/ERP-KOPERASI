@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '../../components/layout/Layout';
-import { supabase, isConfigured } from '../../lib/supabase';
+import { supabase, isConfigured, isDemoMode } from '../../lib/supabase';
 import { 
     ArrowLeft, Save, ShoppingCart, Plus, Minus, Trash2, 
     Search, ChevronDown, X, PackageOpen,
@@ -98,45 +98,54 @@ export const NewSale = () => {
   const handleCheckout = async () => {
       if (cart.length === 0) return;
       if (customerType === 'FARMER' && !selectedFarmerId) return alert("Pilih Anggota");
+      if (!isDemoMode() && !selectedShelter) return alert('Pilih shelter terlebih dahulu.');
 
       setLoading(true);
-      const custName = customerType === 'FARMER' 
+      const custName = customerType === 'FARMER'
           ? farmers.find(f => f.id === selectedFarmerId)?.name || 'Anggota'
           : generalCustomerName || 'Umum';
+      const transactionCode = `SLS-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+      const transactionDate = new Date().toISOString();
 
-      // Simulasikan delay simpan
-      setTimeout(async () => {
-          const trxData = {
-              transaction_code: `SLS-${Date.now().toString().slice(-6)}`,
-              transaction_date: new Date().toISOString(),
-              customer_name: custName,
-              total_amount: totalAmount,
-              items: [...cart]
-          };
+      try {
+          if (!isDemoMode()) {
+              if (!isConfigured()) throw new Error('Backend belum dikonfigurasi.');
 
-          if (isConfigured()) {
-              try {
-                  const { data: header, error: hError } = await supabase.from('sales_transactions').insert([{
+              const { error } = await supabase.rpc('create_sale', {
+                  p_header: {
+                      transaction_code: transactionCode,
                       shelter_id: selectedShelter,
+                      transaction_date: transactionDate,
                       customer_name: custName,
                       total_amount: totalAmount,
                       payment_method: 'CASH',
-                      status: 'completed'
-                  }]).select().single();
-                  if (!hError) {
-                      const itemsPayload = cart.map(item => ({
-                          sale_id: header.id, product_id: item.product_id, quantity: item.qty, price_per_unit: item.price, subtotal: item.subtotal
-                      }));
-                      await supabase.from('sales_items').insert(itemsPayload);
-                      trxData.transaction_code = header.transaction_code;
-                  }
-              } catch (e) { console.error(e); }
+                      status: 'completed',
+                  },
+                  p_items: cart.map(item => ({
+                      product_id: item.product_id,
+                      quantity: item.qty,
+                      price_per_unit: item.price,
+                      subtotal: item.subtotal,
+                  })),
+              });
+
+              if (error) throw error;
           }
 
-          setLastTransaction(trxData);
+          setLastTransaction({
+              transaction_code: transactionCode,
+              transaction_date: transactionDate,
+              customer_name: custName,
+              total_amount: totalAmount,
+              items: [...cart],
+          });
           setShowReceipt(true);
+      } catch (error: any) {
+          console.error('Checkout error:', error);
+          alert(`Transaksi gagal disimpan: ${error?.message || 'Kesalahan tidak diketahui'}`);
+      } finally {
           setLoading(false);
-      }, 800);
+      }
   };
 
   const handlePrint = () => {

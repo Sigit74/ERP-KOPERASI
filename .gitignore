@@ -18,6 +18,13 @@ dist-ssr
 !.vscode/settings.json
 .idea
 .DS_Store
+
+# Environment dan kredensial lokal
+.env
+.env.*
+!.env.example
+.vercel
+.netlify
 *.suo
 *.ntvs*
 *.njsproj

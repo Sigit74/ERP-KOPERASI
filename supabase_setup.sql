@@ -1,3 +1,6 @@
+-- PERINGATAN: File usang — JANGAN dijalankan di produksi.
+-- Gunakan migration resmi di folder supabase/migrations/ (lihat README.md).
+
 -- ==========================================
 -- MASTER DATA (Groups, Farmers, Products)
 -- ==========================================

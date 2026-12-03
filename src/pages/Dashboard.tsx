@@ -6,7 +6,7 @@ import {
   Users, ShoppingCart, TrendingUp, Warehouse, ArrowRight,
   Activity, ShieldCheck, AlertTriangle, LogOut
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { supabase, isConfigured, isDemoMode } from '../lib/supabase';
 import { getAppConfig } from '../lib/appConfig';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -39,12 +39,8 @@ export const Dashboard = () => {
   const [isDemoAccount, setIsDemoAccount] = useState(false);
 
   useEffect(() => {
-    const checkUser = async () => {
-      // Fix: Property 'getUser' does not exist on type 'SupabaseAuthClient'
-      const { data } = await (supabase.auth as any).getUser();
-      if (!data?.user) setIsDemoAccount(true);
-    };
-    checkUser();
+    const demo = isDemoMode();
+    setIsDemoAccount(demo);
 
     const handleUpdate = () => setConfig(getAppConfig());
     window.addEventListener('appConfigChanged', handleUpdate);
@@ -56,8 +52,7 @@ export const Dashboard = () => {
     setLoading(true);
 
     // DEMO MODE CHECK
-    const isDemo = localStorage.getItem('simultan_demo_mode') === 'true';
-    if (isDemo || isDemoAccount) {
+    if (isDemoMode()) {
       // FAKE DATA FOR DEMO
       setTimeout(() => {
         setStats({ farmers: 125, transactions: 842, volume: 15420, shelters: 5 });
@@ -68,6 +63,11 @@ export const Dashboard = () => {
         ]);
         setLoading(false);
       }, 800);
+      return;
+    }
+
+    if (!isConfigured()) {
+      setLoading(false);
       return;
     }
 

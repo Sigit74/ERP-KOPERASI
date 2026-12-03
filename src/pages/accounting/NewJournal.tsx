@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '../../components/layout/Layout';
-import { supabase, isConfigured } from '../../lib/supabase';
+import { supabase, isConfigured, isDemoMode } from '../../lib/supabase';
 import { ArrowLeft, Plus, Trash2, Save, Scale } from 'lucide-react';
 import { Coa } from '../../types/database';
 
@@ -54,34 +54,29 @@ export const NewJournal = () => {
         setLoading(true);
 
         try {
-            if (!isConfigured()) {
-                alert("Demo: Jurnal tersimpan!");
+            if (isDemoMode()) {
+                alert("Mode Demo: Jurnal berhasil disimulasikan.");
                 navigate('/accounting/journals');
                 return;
             }
+            if (!isConfigured()) throw new Error('Backend belum dikonfigurasi.');
 
-            // 1. Create Header
-            const { data: header, error: hErr } = await supabase.from('journal_entries').insert([{
-                entry_number: `JE-${Date.now()}`,
-                entry_date: entryDate,
-                description: description,
-                status: 'posted'
-            }]).select().single();
+            const { error } = await supabase.rpc('create_journal', {
+                p_entry: {
+                    entry_number: `JE-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+                    entry_date: entryDate,
+                    description,
+                    status: 'posted',
+                },
+                p_lines: lines.map(line => ({
+                    coa_id: line.account_id,
+                    debit: line.debit,
+                    credit: line.credit,
+                    description: line.desc || description,
+                })),
+            });
 
-            if (hErr) throw hErr;
-
-            // 2. Create Lines
-            const linePayload = lines.map(line => ({
-                journal_id: header.id,
-                coa_id: line.account_id,
-                debit: line.debit,
-                credit: line.credit,
-                description: line.desc || description
-            }));
-
-            const { error: lErr } = await supabase.from('journal_lines').insert(linePayload);
-            if (lErr) throw lErr;
-
+            if (error) throw error;
             navigate('/accounting/journals');
         } catch (err: any) {
             alert(err.message);

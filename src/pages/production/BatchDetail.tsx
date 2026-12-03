@@ -131,7 +131,7 @@ export const BatchDetail = () => {
             return;
         }
         setSaving(true);
-        const totalOutput = finishData.final_weight + finishData.reject_weight;
+        const totalOutput = finishData.final_weight;
         const hpp = (batch?.total_cost || 0) / (totalOutput || 1);
 
         if (!isConfigured()) {
@@ -143,19 +143,19 @@ export const BatchDetail = () => {
         }
 
         try {
-            const { error } = await supabase.from('batches').update({
-                status: 'closed',
-                final_product_id: finishData.final_product_id,
-                end_date: new Date().toISOString(),
-                total_output_weight: totalOutput,
-                hpp_per_kg: hpp,
-                qc_data: {
+            // Penutupan batch + jurnal produksi dibuat atomik oleh RPC database.
+            const { error } = await supabase.rpc('close_batch', {
+                p_batch_id: id,
+                p_final_product_id: finishData.final_product_id,
+                p_final_weight: totalOutput,
+                p_reject_weight: finishData.reject_weight || 0,
+                p_qc_data: {
                     moisture: finishData.moisture,
                     bean_count: finishData.bean_count,
                     waste_percent: finishData.waste_percent,
                     notes: finishData.notes
                 }
-            }).eq('id', id);
+            });
 
             if (error) throw error;
             navigate('/production');
@@ -168,7 +168,9 @@ export const BatchDetail = () => {
     if (loading) return <Layout><div className="p-10 text-center">Loading...</div></Layout>;
     if (!batch) return <Layout><div className="p-10 text-center">Batch tidak ditemukan.</div></Layout>;
 
-    const weightLoss = batch.status === 'closed' ? batch.total_input_weight - batch.total_output_weight : 0;
+    const weightLoss = batch.status === 'closed'
+        ? batch.total_input_weight - batch.total_output_weight - (batch.reject_weight || 0)
+        : 0;
     const yieldPercent = batch.status === 'closed' ? (batch.total_output_weight / batch.total_input_weight * 100).toFixed(1) : 0;
 
     // FIX: Use total_cost directly for journal value to match 'Total Nilai Bahan Baku'
@@ -485,6 +487,16 @@ export const BatchDetail = () => {
                                                 placeholder="0.00"
                                                 value={finishData.final_weight || ''}
                                                 onChange={e => setFinishData({ ...finishData, final_weight: parseFloat(e.target.value) || 0 })}
+                                            />
+                                        </div>
+                                        <div className="col-span-2 md:col-span-1">
+                                            <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Berat Reject (Kg)</label>
+                                            <input
+                                                type="number" step="0.01" min="0"
+                                                className="w-full border-2 border-slate-100 bg-slate-50 p-3 rounded-xl focus:border-orange-500 outline-none text-xl font-bold text-orange-600"
+                                                placeholder="0.00"
+                                                value={finishData.reject_weight || ''}
+                                                onChange={e => setFinishData({ ...finishData, reject_weight: parseFloat(e.target.value) || 0 })}
                                             />
                                         </div>
                                     </div>

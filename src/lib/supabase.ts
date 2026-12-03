@@ -1,64 +1,110 @@
-
 import { createClient } from '@supabase/supabase-js';
 
-/**
- * DATA DARI DASHBOARD ANDA (Berdasarkan Screenshot):
- */
-// 1. URL Proyek Anda (Sudah saya isi sesuai ID di browser Anda)
-// 1. Cek local storage terlebih dahulu
-const storedUrl = localStorage.getItem('simultan_sb_url');
-const storedKey = localStorage.getItem('simultan_sb_key');
+const URL_STORAGE_KEY = 'simultan_sb_url';
+const KEY_STORAGE_KEY = 'simultan_sb_key';
 
-// 2. Default data (Fallback jika Settings belum diisi)
-const DEFAULT_URL = 'https://rwwrdrchyvcwkxdjamcz.supabase.co';
-const DEFAULT_KEY = 'sb_publishable_roZRuGUF7neoCWoWFd6ldg_yczRQ9HN';
-
-const SUPABASE_URL = storedUrl || DEFAULT_URL;
-const SUPABASE_ANON_KEY = storedKey || DEFAULT_KEY;
-
-// Inisialisasi koneksi (Gunakan try-catch agar tidak crash jika URL invalid)
-let client;
-try {
-  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-} catch (e) {
-  console.error("Invalid Supabase URL, fallback to default");
-  client = createClient(DEFAULT_URL, DEFAULT_KEY);
-}
-
-export const supabase = client;
-
-/**
- * Mengecek apakah user sudah memasukkan kunci asli
- */
-export const isConfigured = () => {
-  return !SUPABASE_ANON_KEY.includes('PASTE_KODE');
+const readStorage = (key: string): string => {
+    try {
+        return localStorage.getItem(key)?.trim() || '';
+    } catch {
+        return '';
+    }
 };
 
-/**
- * Fungsi Logout Aman
- */
-export const logout = async () => {
-  try {
-    await (supabase.auth as any).signOut();
-
-    // Bersihkan data lokal
-    Object.keys(localStorage).forEach(key => {
-      if (key.includes('supabase') || key.includes('simultan')) {
-        localStorage.removeItem(key);
-      }
-    });
-
-    window.location.hash = '/';
-    window.location.reload();
-  } catch (err) {
-    console.error("Logout Error:", err);
-    window.location.hash = '/';
-    window.location.reload();
-  }
+const normalizeSupabaseUrl = (value: string): string | null => {
+    if (!value) return null;
+    try {
+        const url = new URL(value);
+        const isLocalhost = ['localhost', '127.0.0.1'].includes(url.hostname);
+        if (url.protocol !== 'https:' && !(isLocalhost && url.protocol === 'http:')) return null;
+        return url.toString().replace(/\/+$/, '');
+    } catch {
+        return null;
+    }
 };
 
-// Update via menu settings di dalam app jika perlu
+const runtimeSetting = import.meta.env.VITE_ALLOW_RUNTIME_SUPABASE_CONFIG;
+
+/** Konfigurasi runtime hanya untuk development kecuali diaktifkan secara eksplisit. */
+export const allowRuntimeSupabaseConfig =
+    runtimeSetting !== undefined ? runtimeSetting === 'true' : import.meta.env.DEV;
+
+const envUrl = normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL?.trim() || '');
+const envKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() || '';
+const storedUrl = allowRuntimeSupabaseConfig ? normalizeSupabaseUrl(readStorage(URL_STORAGE_KEY)) : null;
+const storedKey = allowRuntimeSupabaseConfig ? readStorage(KEY_STORAGE_KEY) : '';
+
+const envConfigured = Boolean(envUrl && envKey);
+const localConfigured = Boolean(storedUrl && storedKey);
+
+export const supabaseConnection = {
+    url: envConfigured ? envUrl! : localConfigured ? storedUrl! : '',
+    key: envConfigured ? envKey : localConfigured ? storedKey : '',
+    source: envConfigured ? 'environment' as const : localConfigured ? 'local' as const : 'none' as const,
+    configured: envConfigured || localConfigured,
+};
+
+// Client tetap dibuat agar modul tidak crash sebelum konfigurasi diisi.
+// Query harus dicegah oleh pemanggil ketika isConfigured() bernilai false.
+export const supabase = createClient(
+    supabaseConnection.url || 'https://unconfigured.supabase.co',
+    supabaseConnection.key || 'unconfigured',
+    {
+        auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true,
+            storageKey: 'simultan-auth-token',
+        },
+    }
+);
+
+/** True jika backend tersedia dan aplikasi tidak sedang dalam mode demo. */
+export const isConfigured = (): boolean => supabaseConnection.configured && !isDemoMode();
+
+/** Status konfigurasi fisik backend, terlepas dari mode demo. */
+export const hasBackendConfig = (): boolean => supabaseConnection.configured;
+
+export const isDemoEnabled = (): boolean => import.meta.env.VITE_ENABLE_DEMO === 'true';
+
+export const isDemoMode = (): boolean => {
+    if (!isDemoEnabled()) return false;
+    try {
+        return localStorage.getItem('simultan_demo_mode') === 'true';
+    } catch {
+        return false;
+    }
+};
+
 export const updateSupabaseConfig = (url: string, key: string) => {
-  localStorage.setItem('simultan_sb_url', url);
-  localStorage.setItem('simultan_sb_key', key);
+    if (!allowRuntimeSupabaseConfig) {
+        throw new Error('Konfigurasi runtime dinonaktifkan. Gunakan environment variable saat build/deployment.');
+    }
+
+    const normalizedUrl = normalizeSupabaseUrl(url.trim());
+    const normalizedKey = key.trim();
+    if (!normalizedUrl) throw new Error('URL Supabase tidak valid. Gunakan URL HTTPS yang benar.');
+    if (normalizedKey.length < 20) throw new Error('Anon/publishable key Supabase tidak valid.');
+
+    localStorage.setItem(URL_STORAGE_KEY, normalizedUrl);
+    localStorage.setItem(KEY_STORAGE_KEY, normalizedKey);
+};
+
+export const clearSupabaseConfig = () => {
+    localStorage.removeItem(URL_STORAGE_KEY);
+    localStorage.removeItem(KEY_STORAGE_KEY);
+};
+
+/** Logout tanpa menghapus konfigurasi backend atau branding aplikasi. */
+export const logout = async () => {
+    try {
+        if (isConfigured()) await supabase.auth.signOut();
+    } catch (error) {
+        console.error('Logout error:', error);
+    } finally {
+        localStorage.removeItem('simultan_demo_mode');
+        localStorage.removeItem('simultan_member_session');
+        window.location.hash = '/';
+        window.location.reload();
+    }
 };

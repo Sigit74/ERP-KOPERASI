@@ -151,38 +151,26 @@ export const CreateBatch = () => {
         }
 
         try {
-            // 1. Calculate Total Cost (Approximation based on source TRX)
-            const { data: trxData } = await supabase
-                .from('purchase_transactions')
-                .select('id, total_amount')
-                .in('id', selectedTrxIds);
-
-            const totalCost = trxData?.reduce((sum, t) => sum + (t.total_amount || 0), 0) || 0;
-
-            // 2. Create Batch Header
-            const { data: batch, error: bErr } = await supabase.from('batches').insert([{
-                batch_code: batchCode,
-                shelter_id: selectedShelterId,
-                status: 'open',
-                notes: notes,
-                total_input_weight: totalWeight,
-                total_cost: totalCost
-            }]).select().single();
-
-            if (bErr) throw bErr;
-
-            // 3. Insert Batch Sources
+            // Header + sumber dibuat atomik oleh RPC database (satu transaksi).
             const sources = selectedTrxIds.map(tid => {
                 const t = transactions.find(tx => tx.id === tid);
                 return {
-                    batch_id: batch.id,
                     purchase_transaction_id: tid,
                     quantity_used: t.quantity
                 };
             });
 
-            const { error: sErr } = await supabase.from('batch_sources').insert(sources);
-            if (sErr) throw sErr;
+            const { error } = await supabase.rpc('create_batch', {
+                p_batch: {
+                    batch_code: batchCode,
+                    shelter_id: selectedShelterId || null,
+                    status: 'open',
+                    notes: notes || null
+                },
+                p_sources: sources
+            });
+
+            if (error) throw error;
 
             navigate('/production');
 

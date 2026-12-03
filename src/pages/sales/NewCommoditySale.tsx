@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layout } from '../../components/layout/Layout';
-import { supabase, isConfigured } from '../../lib/supabase';
+import { supabase, isConfigured, isDemoMode } from '../../lib/supabase';
 import { 
     ArrowLeft, Save, Truck, DollarSign, User, MapPin, 
     Info, Calculator, Box, CheckCircle2, ShieldCheck, 
@@ -90,48 +90,39 @@ export const NewCommoditySale = () => {
       
       setLoading(true);
 
-      if(!isConfigured()) {
-          setTimeout(() => { 
-              alert("Mode Demo: Penjualan B2B Berhasil Disimpan!"); 
-              navigate('/sales/commodity'); 
-          }, 800);
-          return;
-      }
-
       try {
-          // 1. Create Transaction Header
-          const { data: header, error: hError } = await supabase.from('sales_transactions').insert([{
-              transaction_code: `B2B-${Date.now().toString().slice(-8)}`,
-              shelter_id: formData.shelter_id,
-              customer_name: formData.customer_name,
-              customer_address: formData.customer_address,
-              reference_number: formData.reference_number,
-              total_amount: grandTotal,
-              tax_amount: tax,
-              shipping_cost: formData.shipping_cost,
-              vehicle_number: formData.vehicle_number,
-              driver_name: formData.driver_name,
-              payment_method: 'TRANSFER',
-              status: 'completed'
-          }]).select().single();
+          if (!isDemoMode()) {
+              if (!isConfigured()) throw new Error('Backend belum dikonfigurasi.');
 
-          if(hError) throw hError;
+              const productId = selectedLot.products?.id || selectedLot.final_product_id;
+              const { error } = await supabase.rpc('create_sale', {
+                  p_header: {
+                      transaction_code: `B2B-${Date.now()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+                      shelter_id: formData.shelter_id,
+                      customer_name: formData.customer_name,
+                      customer_address: formData.customer_address,
+                      reference_number: formData.reference_number,
+                      total_amount: grandTotal,
+                      tax_amount: tax,
+                      shipping_cost: formData.shipping_cost,
+                      vehicle_number: formData.vehicle_number,
+                      driver_name: formData.driver_name,
+                      payment_method: 'TRANSFER',
+                      status: 'completed',
+                  },
+                  p_items: [{
+                      product_id: productId,
+                      lot_id: formData.lot_id,
+                      quantity: formData.quantity,
+                      price_per_unit: formData.price_per_kg,
+                      subtotal,
+                  }],
+              });
 
-          // 2. Create Sale Item linked to Lot
-          // Safe access to product_id from joined data
-          const productId = selectedLot.products?.id || selectedLot.final_product_id;
+              if (error) throw error;
+          }
 
-          const { error: iError } = await supabase.from('sales_items').insert([{
-              sale_id: header.id,
-              product_id: productId,
-              lot_id: formData.lot_id,
-              quantity: formData.quantity,
-              price_per_unit: formData.price_per_kg,
-              subtotal: subtotal
-          }]);
-
-          if(iError) throw iError;
-
+          if (isDemoMode()) alert('Mode Demo: Penjualan B2B berhasil disimulasikan.');
           navigate('/sales/commodity');
       } catch(err: any) {
           alert("Gagal menyimpan transaksi: " + (err.message || "Unknown error"));

@@ -1,8 +1,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { supabase, isConfigured } from '../lib/supabase';
+import {
+  supabase,
+  isDemoEnabled,
+  allowRuntimeSupabaseConfig,
+  hasBackendConfig,
+} from '../lib/supabase';
 import { getAppConfig } from '../lib/appConfig';
+import { getHashRouteUrl } from '../lib/appUrl';
 import { Lock, Mail, Settings, Loader2, User, Database, CheckCircle, Smartphone } from 'lucide-react';
 
 export const Login = () => {
@@ -28,10 +34,7 @@ export const Login = () => {
     const handleUpdate = () => setConfig(getAppConfig());
     window.addEventListener('appConfigChanged', handleUpdate);
 
-    // Check DB Config persistence
-    if (localStorage.getItem('simultan_sb_url')) {
-      setDbConnected(isConfigured());
-    }
+    setDbConnected(hasBackendConfig());
 
     return () => window.removeEventListener('appConfigChanged', handleUpdate);
   }, []);
@@ -42,20 +45,23 @@ export const Login = () => {
     setError('');
 
     try {
-      const { data, error: authError } = await (supabase.auth as any).signInWithPassword({
+      // Demo harus diaktifkan eksplisit dan tidak boleh menjadi bypass produksi.
+      if (isDemoEnabled() && email.trim() === 'admin@demo.com' && password === 'demo') {
+        localStorage.setItem('simultan_demo_mode', 'true');
+        navigate('/dashboard');
+        return;
+      }
+
+      if (!hasBackendConfig()) {
+        throw new Error('Backend belum dikonfigurasi. Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY saat deployment.');
+      }
+
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
-        password: password
+        password,
       });
 
-      if (authError) {
-        if (email === 'admin@demo.com' && password === 'demo') {
-          localStorage.setItem('simultan_demo_mode', 'true');
-          alert("Mode Demo Aktif: Data yang tampil adalah data dummy.");
-          navigate('/dashboard');
-          return;
-        }
-        throw authError;
-      }
+      if (authError) throw authError;
 
       if (data.user) {
         localStorage.removeItem('simultan_demo_mode');
@@ -79,6 +85,13 @@ export const Login = () => {
     setError('');
 
     try {
+      if (!isDemoEnabled()) {
+        throw new Error('Portal anggota belum diaktifkan. Gunakan autentikasi anggota yang terintegrasi sebelum membukanya untuk produksi.');
+      }
+      if (!hasBackendConfig()) {
+        throw new Error('Backend belum dikonfigurasi.');
+      }
+
       // Cari petani berdasarkan NIK (Case insensitive search logic could be added but exact match is faster)
       const { data, error } = await supabase
         .from('farmers')
@@ -110,7 +123,7 @@ export const Login = () => {
 
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}${window.location.pathname}#/reset-password`,
+        redirectTo: getHashRouteUrl('/reset-password'),
       });
 
       if (resetError) throw resetError;
@@ -157,21 +170,23 @@ export const Login = () => {
           )}
         </div>
 
-        {/* Tab Switcher */}
-        <div className="bg-slate-100 p-1 rounded-xl flex mb-6">
-          <button
-            onClick={() => setMode('staff')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${mode === 'staff' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <Lock size={14} /> Staff Admin
-          </button>
-          <button
-            onClick={() => setMode('member')}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${mode === 'member' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-          >
-            <Smartphone size={14} /> Anggota
-          </button>
-        </div>
+        {/* Portal anggota hanya ditampilkan pada lingkungan demo sampai auth anggota tersedia. */}
+        {isDemoEnabled() && (
+          <div className="bg-slate-100 p-1 rounded-xl flex mb-6">
+            <button
+              onClick={() => setMode('staff')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${mode === 'staff' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+            >
+              <Lock size={14} /> Staff Admin
+            </button>
+            <button
+              onClick={() => setMode('member')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${mode === 'member' ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+            >
+              <Smartphone size={14} /> Anggota
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="bg-red-50 text-red-600 p-4 rounded-2xl text-[10px] font-bold mb-6 border border-red-100 flex items-center gap-3 animate-shake">
@@ -184,6 +199,20 @@ export const Login = () => {
           <div className="bg-green-50 text-green-600 p-4 rounded-2xl text-[10px] font-bold mb-6 border border-green-100 flex items-center gap-3 animate-fade-in">
             <div className="w-1.5 h-1.5 rounded-full bg-green-600 shrink-0"></div>
             {success}
+          </div>
+        )}
+
+        {!hasBackendConfig() && (
+          <div className="bg-amber-50 text-amber-800 p-4 rounded-2xl text-[10px] font-bold mb-6 border border-amber-100">
+            Backend belum terhubung. {allowRuntimeSupabaseConfig
+              ? 'Buka Konfigurasi Server untuk menghubungkan Supabase.'
+              : 'Lengkapi environment variable Supabase pada deployment.'}
+          </div>
+        )}
+
+        {isDemoEnabled() && (
+          <div className="bg-blue-50 text-blue-700 p-3 rounded-2xl text-[10px] font-bold mb-6 border border-blue-100 text-center">
+            Mode demo aktif: admin@demo.com / demo
           </div>
         )}
 

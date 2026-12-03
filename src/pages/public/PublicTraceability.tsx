@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { supabase, isConfigured } from '../../lib/supabase';
+import { supabase, isConfigured, isDemoMode } from '../../lib/supabase';
 import {
     ShieldCheck, Box, MapPin, Users, Factory, Info,
     CheckCircle2, Droplets, Leaf, ExternalLink, Globe, Award
@@ -20,83 +20,56 @@ export const PublicTraceability = () => {
 
     const fetchPublicData = async () => {
         setLoading(true);
+        setLot(null);
+        setFarmers([]);
+
+        if (isDemoMode()) {
+            setLot({
+                lot_code: lotCode,
+                product_name: 'Biji Kakao Fermentasi Premium',
+                qc: { moisture: '6.5%', grade: 'PREMIUM A+', bean_count: '95' },
+                story: 'Contoh tampilan traceability untuk lingkungan demo.'
+            });
+            setFarmers([
+                { name: 'Budi Santoso', group: 'KT Harapan Jaya', polygon: null },
+                { name: 'Siti Aminah', group: 'KT Harapan Jaya', polygon: null },
+            ]);
+            setLoading(false);
+            return;
+        }
+
         if (!isConfigured()) {
-            setTimeout(() => {
-                setLot({
-                    lot_code: lotCode,
-                    product_name: 'Biji Kakao Fermentasi Premium',
-                    origin: 'Luwu Utara, Sulawesi Selatan',
-                    weight: '1000 Kg',
-                    date: '10 Desember 2025',
-                    qc: { moisture: '6.5%', grade: 'PREMIUM A+', bean_count: '95' },
-                    story: 'Biji kakao ini berasal dari kebun pegunungan Baebunta yang dikelola secara organik oleh petani koperasi lokal kami dengan proses fermentasi terkontrol selama 5 hari.'
-                });
-                setFarmers([
-                    {
-                        name: 'Budi Santoso', group: 'KT Harapan Jaya',
-                        polygon: { type: "Polygon", coordinates: [[[120.11, -2.55], [120.115, -2.55], [120.115, -2.555], [120.11, -2.555], [120.11, -2.55]]] }
-                    },
-                    {
-                        name: 'Siti Aminah', group: 'KT Harapan Jaya',
-                        polygon: { type: "Polygon", coordinates: [[[120.12, -2.56], [120.125, -2.56], [120.125, -2.565], [120.12, -2.565], [120.12, -2.56]]] }
-                    }
-                ]);
-                setLoading(false);
-            }, 1000);
+            setLoading(false);
             return;
         }
 
         try {
-            const { data: lotData } = await supabase.from('product_lots').select('*, products(name)').eq('lot_code', lotCode).single();
-            if (lotData) {
+            // RPC publik hanya mengembalikan field yang aman, bukan seluruh tabel.
+            const { data, error } = await supabase.rpc('get_public_traceability', {
+                p_lot_code: lotCode,
+            });
+            if (error) throw error;
+
+            if (data) {
+                const qcRows = Array.isArray(data.qc) ? data.qc : [];
+                const qc = qcRows.find((item: any) => item && Object.keys(item).length > 0) || {};
                 setLot({
-                    ...lotData,
-                    product_name: lotData.products?.name,
-                    qc: { moisture: '6.5%', grade: 'Verified', bean_count: '-' },
+                    ...data,
+                    qc: {
+                        moisture: qc.moisture !== undefined ? `${qc.moisture}%` : '-',
+                        grade: qc.grade || 'Verified',
+                        bean_count: qc.bean_count ?? '-',
+                    },
                     story: 'Produk ini telah melalui proses verifikasi standar mutu Koperasi Simultan.'
                 });
-
-                // 1. Fetch Batches for this Lot
-                const { data: lbData } = await supabase.from('lot_batches').select('batch_id').eq('lot_id', lotData.id);
-                const batchIds = lbData ? lbData.map(item => item.batch_id) : [];
-
-                if (batchIds.length > 0) {
-                    // 2. Fetch Source Transactions for these Batches
-                    const { data: sources } = await supabase.from('batch_sources').select('purchase_transaction_id').in('batch_id', batchIds);
-
-                    if (sources && sources.length > 0) {
-                        const trxIds = sources.map(s => s.purchase_transaction_id).filter(Boolean);
-
-                        // 3. Fetch Farmers for these Transactions
-                        const { data: trxs } = await supabase.from('purchase_transactions').select('farmer_id').in('id', trxIds);
-
-                        if (trxs && trxs.length > 0) {
-                            const farmerIds = Array.from(new Set(trxs.map(t => t.farmer_id).filter(Boolean)));
-
-                            // 4. Fetch Farmer Details
-                            const { data: farmerDetails } = await supabase
-                                .from('farmers')
-                                .select('id, name, village, district, coordinates, farmer_groups(name)')
-                                .in('id', farmerIds);
-
-                            if (farmerDetails) {
-                                setFarmers(farmerDetails.map(f => ({
-                                    id: f.id,
-                                    name: f.name,
-                                    group: (f as any).farmer_groups?.name || 'Umum',
-                                    village: f.village,
-                                    district: f.district,
-                                    coordinates: f.coordinates,
-                                    // For map
-                                    polygon: null // We just use markers or if we had polygons we'd fetch them here
-                                })));
-                            }
-                        }
-                    }
-                }
+                setFarmers((data.farmers || []).map((farmer: any) => ({
+                    ...farmer,
+                    polygon: null,
+                })));
             }
-            setLoading(false);
-        } catch (e) {
+        } catch (error) {
+            console.error('Public traceability error:', error);
+        } finally {
             setLoading(false);
         }
     };
@@ -133,7 +106,7 @@ export const PublicTraceability = () => {
                     <div className="w-6 h-6 bg-blue-600 rounded-lg flex items-center justify-center font-black text-xs">S</div>
                     <h1 className="text-xs font-black uppercase tracking-[0.2em]">Verified Traceability</h1>
                 </div>
-                <p className="text-[8px] opacity-40 uppercase font-bold tracking-tighter">Powered by Simultan ERP Blockchain Technology</p>
+                <p className="text-[8px] opacity-40 uppercase font-bold tracking-tighter">Powered by Simultan ERP Integrated Traceability</p>
             </div>
 
             {/* HERO PRODUCT */}

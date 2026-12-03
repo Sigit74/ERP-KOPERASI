@@ -1,3 +1,6 @@
+-- PERINGATAN: File usang — JANGAN dijalankan di produksi.
+-- Gunakan migration resmi di folder supabase/migrations/ (lihat README.md).
+
 -- Create Fixed Assets Table
 CREATE TABLE IF NOT EXISTS public.fixed_assets (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,

@@ -106,25 +106,36 @@ export const UserManagement = () => {
     }
   };
 
-  const handleCreateUser = async (e: React.FormEvent) => {
+const handleCreateUser = async (e: React.FormEvent) => {
       e.preventDefault();
       setSaving(true);
       try {
-          // Fix: Property 'signUp' does not exist on type 'SupabaseAuthClient'
-          const { data: authData, error: authError } = await (supabase.auth as any).signUp({
+          const { data: { session: adminSession } } = await supabase.auth.getSession();
+
+          const { data: authData, error: authError } = await supabase.auth.signUp({
               email: formData.email,
               password: formData.password,
               options: { data: { full_name: formData.full_name } }
           });
           if (authError) throw authError;
 
+          // signUp dapat mengganti sesi aktif jika konfirmasi email dimatikan.
+          // Kembalikan sesi admin sebelum menulis role user baru.
+          if (adminSession) {
+              await supabase.auth.setSession({
+                  access_token: adminSession.access_token,
+                  refresh_token: adminSession.refresh_token,
+              });
+          }
+
           if (authData.user) {
-              await new Promise(resolve => setTimeout(resolve, 2000)); 
-              await supabase.from('user_roles').insert([{
+              await new Promise(resolve => setTimeout(resolve, 1000));
+              const { error: roleError } = await supabase.from('user_roles').insert([{
                   user_id: authData.user.id,
                   role_id: formData.role_id,
                   shelter_id: formData.shelter_id || null
               }]);
+              if (roleError) throw roleError;
           }
 
           alert("SUKSES! Akun staff asli telah didaftarkan ke Supabase Anda.");

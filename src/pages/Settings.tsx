@@ -1,6 +1,10 @@
 
 import React, { useState } from 'react';
-import { updateSupabaseConfig } from '../lib/supabase';
+import {
+        updateSupabaseConfig,
+        allowRuntimeSupabaseConfig,
+        supabaseConnection,
+    } from '../lib/supabase';
 import { getAppConfig, saveAppConfig, AppBrandConfig } from '../lib/appConfig';
 import {
     Database, ShieldCheck, ArrowLeft, Building2,
@@ -20,9 +24,14 @@ export const Settings = () => {
     const handleSaveDB = (e: React.FormEvent) => {
         e.preventDefault();
         if (!url || !key) return alert("URL dan Key wajib diisi!");
-        updateSupabaseConfig(url, key);
-        alert('Konfigurasi database tersimpan! Aplikasi akan dimuat ulang untuk menghubungkan database baru.');
-        window.location.reload();
+
+        try {
+            updateSupabaseConfig(url, key);
+            alert('Konfigurasi database tersimpan! Aplikasi akan dimuat ulang untuk menghubungkan database baru.');
+            window.location.reload();
+        } catch (error: any) {
+            alert(error?.message || 'Gagal menyimpan konfigurasi database.');
+        }
     };
 
     return (
@@ -117,18 +126,27 @@ export const Settings = () => {
                                 </div>
                             </div>
 
+                            {!allowRuntimeSupabaseConfig && (
+                                <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mb-6 text-[11px] text-blue-800 font-bold">
+                                    Koneksi dikelola melalui environment variable deployment.
+                                    {supabaseConnection.source === 'environment' && ' Supabase saat ini sudah terkonfigurasi dari environment.'}
+                                </div>
+                            )}
+
                             <form onSubmit={handleSaveDB} className="space-y-6">
-                                <div>
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Supabase Project URL</label>
-                                    <input type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs outline-none focus:ring-2 ring-blue-500" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://abcde.supabase.co" required />
-                                </div>
-                                <div>
-                                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Anon Public Key</label>
-                                    <textarea rows={3} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[10px] outline-none focus:ring-2 ring-blue-500" value={key} onChange={e => setKey(e.target.value)} placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." required />
-                                </div>
-                                <button type="submit" className="w-full bg-slate-800 text-white py-4 rounded-2xl font-black uppercase text-xs shadow-xl hover:bg-slate-900 transition-all flex items-center justify-center gap-2">
-                                    <Cloud size={18} /> Aktifkan Database Baru
-                                </button>
+                                <fieldset disabled={!allowRuntimeSupabaseConfig} className="space-y-6 disabled:opacity-60">
+                                    <div>
+                                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Supabase Project URL</label>
+                                        <input type="text" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs outline-none focus:ring-2 ring-blue-500" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://abcde.supabase.co" required />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Anon Public Key</label>
+                                        <textarea rows={3} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[10px] outline-none focus:ring-2 ring-blue-500" value={key} onChange={e => setKey(e.target.value)} placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." required />
+                                    </div>
+                                    <button type="submit" disabled={!allowRuntimeSupabaseConfig} className="w-full bg-slate-800 text-white py-4 rounded-2xl font-black uppercase text-xs shadow-xl hover:bg-slate-900 transition-all flex items-center justify-center gap-2 disabled:cursor-not-allowed">
+                                        <Cloud size={18} /> Aktifkan Database Baru
+                                    </button>
+                                </fieldset>
                             </form>
                         </div>
                     )}
